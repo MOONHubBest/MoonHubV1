@@ -1910,4 +1910,218 @@ local function loadConfig()
 	if cfg.speedKey    and Enum.KeyCode[cfg.speedKey]      then Keys.speed=Enum.KeyCode[cfg.speedKey] end
 	if cfg.laggerKey   and Enum.KeyCode[cfg.laggerKey]     then Keys.lagger=Enum.KeyCode[cfg.laggerKey] end
 	if cfg.autoLeftKey  and Enum.KeyCode[cfg.autoLeftKey]  then Keys.autoLeft=Enum.KeyCode[cfg.autoLeftKey];   if autoLeftKeyBtn  then autoLeftKeyBtn.Text=cfg.autoLeftKey   end end
-	if cfg.autoRightKey and Enum.KeyCode[cfg.auto
+	if cfg.autoRightKey and Enum.KeyCode[cfg.autoRightKey] then Keys.autoRight=Enum.KeyCode[cfg.autoRightKey]; if autoRightKeyBtn then autoRightKeyBtn.Text=cfg.autoRightKey end end
+	if cfg.tpDownKey    and Enum.KeyCode[cfg.tpDownKey]    then Keys.tpDown=Enum.KeyCode[cfg.tpDownKey];       if tpDownKeyBtn    then tpDownKeyBtn.Text=cfg.tpDownKey        end end
+	if cfg.grabRadius and type(cfg.grabRadius)=="number" then
+		AutoSteal.Radius=cfg.grabRadius; radiusBox.Text=tostring(cfg.grabRadius); if progressRadLbl then progressRadLbl.Text="Radius: "..cfg.grabRadius end end
+	if cfg.autoStealEnabled then AutoSteal.Enabled=true; setInstaGrab(true); pcall(startAutoSteal) end
+	if cfg.infJump     then State.infJumpEnabled=true;       setInfJump(true)  end
+	if cfg.antiRagdoll then State.antiRagdollEnabled=true;   setAntiRag(true); startAntiRagdoll() end
+	if cfg.fpsBoost    then State.fpsBoostEnabled=true;      setFps(true);     applyFPSBoost()    end
+	if cfg.medusaCounter then State.medusaCounterEnabled=true; setMedusaCounter(true); setupMedusaCounter(LP.Character) end
+	if cfg.dropBrainrotKey and Enum.KeyCode[cfg.dropBrainrotKey] then
+		Keys.dropBrainrot=Enum.KeyCode[cfg.dropBrainrotKey]
+		if dropBrainrotKeyBtn then dropBrainrotKeyBtn.Text=cfg.dropBrainrotKey end end
+	if cfg.guiHideKey and Enum.KeyCode[cfg.guiHideKey] then
+		Keys.guiHide=Enum.KeyCode[cfg.guiHideKey]; if guiHideKeyBtn then guiHideKeyBtn.Text=cfg.guiHideKey end end
+	if cfg.animEnabled then
+		State.animEnabled = true; setAnimToggle(true)
+		task.spawn(function()
+			task.wait(0.5)
+			if animHeartbeatConn then animHeartbeatConn:Disconnect(); animHeartbeatConn = nil end
+			local c = LP.Character
+			if c then saveOriginalAnims(c) end
+			startAnimToggle()
+			if c then applyAnimPack(c) end
+		end)
+	end
+	if cfg.unwalkEnabled then
+		setUnwalkToggle(true)
+		task.spawn(function()
+			task.wait(0.5); State.unwalkEnabled = false; startUnwalk()
+		end)
+	end
+	if cfg.mobileVisible ~= nil then
+		MobileButtons.Visible = cfg.mobileVisible
+		if MobileButtons.Frame then MobileButtons.Frame.Visible = MobileButtons.Visible end
+	end
+	if cfg.mobileLocked ~= nil then
+		MobileButtons.Locked = cfg.mobileLocked
+		if lockMobileSetActive then lockMobileSetActive(cfg.mobileLocked) end
+	end
+	refreshUIToggles()
+end
+
+task.spawn(function()
+	task.wait(0.5)
+	createMobilePanel()
+end)
+
+local function setupChar(char)
+	task.wait(0.1)
+	originalAnims = nil
+	h=char:WaitForChild("Humanoid",5); hrp=char:WaitForChild("HumanoidRootPart",5)
+	if not h or not hrp then return end
+	local head=char:FindFirstChild("Head")
+	if head then
+		local oldBB=head:FindFirstChild("SpeedBillboard"); if oldBB then oldBB:Destroy() end
+		local bb=Instance.new("BillboardGui",head)
+		bb.Name="SpeedBillboard"; bb.Size=UDim2.new(0,140,0,25); bb.StudsOffset=Vector3.new(0,3,0); bb.AlwaysOnTop=true
+		speedLbl=Instance.new("TextLabel",bb); speedLbl.Size=UDim2.new(1,0,1,0)
+		speedLbl.BackgroundTransparency=1; speedLbl.TextColor3=C_ACCENT2
+		speedLbl.Font=Enum.Font.GothamBold; speedLbl.TextScaled=true; speedLbl.TextStrokeTransparency=0
+	end
+	if State.antiRagdollEnabled and not Conns.antiRag then task.wait(0.5); startAntiRagdoll() end
+	if State.medusaCounterEnabled then setupMedusaCounter(char) end
+	if State.animEnabled then task.wait(0.3); saveOriginalAnims(char); applyAnimPack(char) end
+	if State.unwalkEnabled then
+		State.unwalkEnabled = false; task.wait(0.3); startUnwalk()
+	end
+end
+
+LP.CharacterAdded:Connect(setupChar)
+if LP.Character then task.spawn(function() setupChar(LP.Character) end) end
+
+RunService.Stepped:Connect(function()
+	for _,p in ipairs(Players:GetPlayers()) do
+		if p~=LP and p.Character then
+			for _,part in ipairs(p.Character:GetChildren()) do
+				if part:IsA("BasePart") then part.CanCollide=false end
+			end
+		end
+	end
+end)
+
+UIS.JumpRequest:Connect(function()
+	if not State.infJumpEnabled then return end
+	local char=LP.Character; if not char then return end
+	local root=char:FindFirstChild("HumanoidRootPart")
+	if root then root.Velocity=Vector3.new(root.Velocity.X,55,root.Velocity.Z) end
+end)
+RunService.Heartbeat:Connect(function()
+	if not State.infJumpEnabled then return end
+	local char=LP.Character; if not char then return end
+	local root=char:FindFirstChild("HumanoidRootPart")
+	if root and root.Velocity.Y<-120 then root.Velocity=Vector3.new(root.Velocity.X,-120,root.Velocity.Z) end
+end)
+
+RunService.RenderStepped:Connect(function()
+	if not (h and hrp) then return end
+	if State._tpInProgress then return end
+	if State.autoLeftEnabled or State.autoRightEnabled then
+		if speedLbl then
+			local hs=Vector3.new(hrp.Velocity.X,0,hrp.Velocity.Z).Magnitude
+			speedLbl.Text="Speed: "..string.format("%.1f",hs)
+		end
+		return
+	end
+	local md = h.MoveDirection
+	local spd = getCurrentSpeed()
+	if md.Magnitude > 0 then
+		State.lastMoveDir = md
+		hrp.Velocity = Vector3.new(md.X * spd, hrp.Velocity.Y, md.Z * spd)
+	elseif State.antiRagdollEnabled and State.lastMoveDir.Magnitude > 0 then
+		local anyHeld = false
+		for key in pairs(MOVE_KEYS) do if UIS:IsKeyDown(key) then anyHeld = true; break end end
+		if anyHeld then
+			hrp.Velocity = Vector3.new(State.lastMoveDir.X * spd, hrp.Velocity.Y, State.lastMoveDir.Z * spd)
+		end
+	end
+	if speedLbl then
+		local hs = Vector3.new(hrp.Velocity.X,0,hrp.Velocity.Z).Magnitude
+		speedLbl.Text = "Speed: " .. string.format("%.1f", hs)
+	end
+end)
+
+local function getClosestPlayer()
+	if not hrp then return nil,math.huge end
+	local cp,cd=nil,math.huge
+	for _,p in pairs(Players:GetPlayers()) do
+		if p~=LP and p.Character then
+			local tr=p.Character:FindFirstChild("HumanoidRootPart")
+			if tr then local d=(hrp.Position-tr.Position).Magnitude; if d<cd then cd=d; cp=p end end
+		end
+	end
+	return cp,cd
+end
+
+RunService.Heartbeat:Connect(function()
+	if not (State.autoBatToggled and h and hrp) then return end
+	local target,dist=getClosestPlayer()
+	if target and target.Character then
+		local tr=target.Character:FindFirstChild("HumanoidRootPart")
+		if tr then
+			local fp=tr.Position+tr.CFrame.LookVector*1.5
+			local dir=(fp-hrp.Position).Unit
+			hrp.Velocity=Vector3.new(dir.X*56.5,dir.Y*56.5,dir.Z*56.5)
+			if dist<=5 then tryHitBat() end
+		end
+	end
+end)
+
+UIS.InputBegan:Connect(function(inp, gp)
+	if gp then return end
+	if inp.UserInputType ~= Enum.UserInputType.Keyboard and inp.UserInputType ~= Enum.UserInputType.Gamepad1 then return end
+	local kc = inp.KeyCode
+	if (State.autoLeftEnabled or State.autoRightEnabled) then
+		if MOVE_KEYS[kc] then return end
+	end
+	if kc == Keys.speed then
+		toggleSpeedType()
+	elseif kc == Keys.lagger then
+		toggleLagger()
+	elseif kc == Keys.autoBat then
+		local newVal = not State.autoBatToggled
+		if newVal then
+			if State.autoLeftEnabled then State.autoLeftEnabled=false; if setAutoLeft then setAutoLeft(false) end; stopAutoLeft(); if MobileButtons.Buttons.autoLeft then MobileButtons.Buttons.autoLeft(false) end end
+			if State.autoRightEnabled then State.autoRightEnabled=false; if setAutoRight then setAutoRight(false) end; stopAutoRight(); if MobileButtons.Buttons.autoRight then MobileButtons.Buttons.autoRight(false) end end
+		end
+		State.autoBatToggled = newVal
+		setAutoBat(State.autoBatToggled)
+		if MobileButtons.Buttons.autoBat then MobileButtons.Buttons.autoBat(State.autoBatToggled) end
+		autoSaveConfig()
+	elseif kc == Keys.autoLeft then
+		local newVal = not State.autoLeftEnabled
+		if newVal then
+			if State.autoBatToggled then State.autoBatToggled=false; setAutoBat(false); if MobileButtons.Buttons.autoBat then MobileButtons.Buttons.autoBat(false) end end
+			if State.autoRightEnabled then State.autoRightEnabled=false; if setAutoRight then setAutoRight(false) end; stopAutoRight(); if MobileButtons.Buttons.autoRight then MobileButtons.Buttons.autoRight(false) end end
+		end
+		State.autoLeftEnabled = newVal
+		if setAutoLeft then setAutoLeft(State.autoLeftEnabled) end
+		if State.autoLeftEnabled then startAutoLeft() else stopAutoLeft() end
+		if MobileButtons.Buttons.autoLeft then MobileButtons.Buttons.autoLeft(State.autoLeftEnabled) end
+		autoSaveConfig()
+	elseif kc == Keys.autoRight then
+		local newVal = not State.autoRightEnabled
+		if newVal then
+			if State.autoBatToggled then State.autoBatToggled=false; setAutoBat(false); if MobileButtons.Buttons.autoBat then MobileButtons.Buttons.autoBat(false) end end
+			if State.autoLeftEnabled then State.autoLeftEnabled=false; if setAutoLeft then setAutoLeft(false) end; stopAutoLeft(); if MobileButtons.Buttons.autoLeft then MobileButtons.Buttons.autoLeft(false) end end
+		end
+		State.autoRightEnabled = newVal
+		if setAutoRight then setAutoRight(State.autoRightEnabled) end
+		if State.autoRightEnabled then startAutoRight() else stopAutoRight() end
+		if MobileButtons.Buttons.autoRight then MobileButtons.Buttons.autoRight(State.autoRightEnabled) end
+		autoSaveConfig()
+	elseif kc == Keys.dropBrainrot then
+		task.spawn(runDropBrainrot)
+	elseif kc == Keys.tpDown then
+		tpToGround()
+	elseif kc == Keys.guiHide then
+		toggleGuiVis()
+	end
+end)
+
+task.spawn(function()
+	while task.wait(0.5) do
+		pcall(function()
+			if progressRadLbl then
+				progressRadLbl.Text = "Radius: "..AutoSteal.Radius
+			end
+		end)
+	end
+end)
+
+loadMainPosition()
+loadMiniPosition()
+refreshUIToggles()
+loadConfig()
